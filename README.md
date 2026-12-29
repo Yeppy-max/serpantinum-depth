@@ -8,16 +8,24 @@ The depth of the picture is worked out on your computer by [Depth Anything V2 Sm
 
 ## Install
 
-You need Serpantinum 2.8.1 or newer and `python3` 3.11 to 3.14. On Debian and Ubuntu you also need `python3-venv`.
+You need Serpantinum 2.8.1 or newer, and `python3` with numpy, onnxruntime and pillow. The plugin does not install these by itself.
+
+| Distribution | Command |
+| --- | --- |
+| Arch and its relatives | `sudo pacman -S python-onnxruntime-cpu` |
+| Fedora and its relatives | `sudo dnf install python3-onnxruntime python3-pillow` |
+| Any other | See [below](#without-a-package) |
+
+Then install the plugin:
 
 ```sh
 serpantinum plugin install Yeppy-max/serpantinum-depth
 ```
 
-Then get the model, once:
+And get the model, once:
 
 1. Open **Settings → Plugins → Depth**.
-2. Press **Install** and wait until it is done.
+2. Press **Download** and wait until it is done.
 
 That is all. The next few seconds go into the wallpaper you have now, and every new one is done when you choose it.
 
@@ -52,11 +60,22 @@ serpantinum plugin ipc yeppy-max.depth status
 
 ## What it does on your computer
 
-- `exec` runs `python3` with `depth.py`. Nothing runs in the background: it starts for a new wallpaper and ends a few seconds later.
+- `exec` runs `python3` with `depth.py`. Nothing stays in the background: it starts for a new wallpaper and ends a few seconds later.
+- `network` is for the button **Download**. It gets one file, the model (99 MB), from Hugging Face. The address and the checksum are fixed in `depth.py`, and any other file is refused. Nothing else uses the internet.
 - `wallpaper` tells it which picture is on which screen.
 - It reads where your widgets are from the file in which the shell keeps them, and does not change it.
-- **Install** uses the internet, and nothing else does. It downloads the model (99 MB) from Hugging Face. If your system does not have `numpy`, `onnxruntime` and `pillow` for Python, it also gets them from PyPI (about 50 MB), into a folder of its own. The exact files are listed in `requirements.txt` and in `depth.py` with their checksums, and anything else is refused.
-- The model and the packages are in `~/.local/share/serpantinum/plugin-data/yeppy-max.depth` and take about 280 MB. The depth of the last 24 wallpapers is kept in the cache folder of the plugin.
+- The model is in `~/.local/share/serpantinum/plugin-data/yeppy-max.depth`. The depth of the last 24 wallpapers is kept in the cache folder of the plugin.
+
+## Without a package
+
+If your distribution has no package for onnxruntime, you can put it into a folder that only this plugin uses:
+
+```sh
+python3 -m venv ~/.local/share/serpantinum/plugin-data/yeppy-max.depth/venv
+~/.local/share/serpantinum/plugin-data/yeppy-max.depth/venv/bin/pip install numpy onnxruntime pillow
+```
+
+Then press **Check again** on the page of the plugin. If you had version 1.0.0, this folder is already there and still works.
 
 ## Licence
 

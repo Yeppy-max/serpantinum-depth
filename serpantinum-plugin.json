@@ -2,12 +2,13 @@
   "schema": 1,
   "id": "yeppy-max.depth",
   "name": "@name",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "@description",
   "authors": [
     "Yeppy-max"
   ],
   "license": "MIT",
+  "homepage": "https://github.com/Yeppy-max/serpantinum-depth",
   "tags": [
     "wallpaper",
     "widgets",
@@ -20,7 +21,11 @@
   "i18n": "i18n",
   "permissions": [
     "exec",
+    "network",
     "wallpaper"
+  ],
+  "programs": [
+    "python3"
   ],
   "main": "Main.qml",
   "contributes": {

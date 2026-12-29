@@ -8,12 +8,12 @@ import qs.sdk
 PluginMain {
     id: root
 
-    // "checking", "missing", "installing" or "ready"
+    // "checking", "packages" (some are missing), "model" (it is missing), "downloading" or "ready"
     property string stage: "checking"
-    // Why the installation did not work: the name of a text, and what the program said
+    // What went wrong: the name of a text, and what the program said
     property string problem: ""
     property string problemDetail: ""
-    // { step, done, total } while it installs
+    // { done, total } while it downloads
     property var progress: null
 
     readonly property bool on: plugin ? plugin.setting("on") === true : false
@@ -23,7 +23,7 @@ PluginMain {
         lift(1500);
         check();
     }
-    onAllowedChanged: if (allowed && stage !== "installing") check()
+    onAllowedChanged: if (allowed && stage !== "downloading") check()
 
     // The model and the packages
 
@@ -48,26 +48,27 @@ PluginMain {
         run(["status", "--data", plugin.dataDir], answer => {
             problem = answer.error || "";
             problemDetail = answer.detail || "";
-            stage = answer.ready ? "ready" : "missing";
+            stage = answer.ready ? "ready" : answer.error ? "packages" : "model";
         });
     }
 
-    function install() {
-        if (stage === "installing") return;
-        problem = "";
-        problemDetail = "";
+    function download() {
+        if (stage !== "model") return;
         progress = null;
-        stage = "installing";
-        run(["setup", "--data", plugin.dataDir], answer => {
+        problemDetail = "";
+        problem = plugin.permissions.has("network") ? "" : "no_network";
+        if (problem !== "") return;
+        stage = "downloading";
+        run(["model", "--data", plugin.dataDir], answer => {
             problem = answer.error || "";
             problemDetail = answer.detail || "";
             if (answer.error) plugin.log.error(answer.error + ": " + answer.detail);
-            stage = answer.ready ? "ready" : "missing";
+            stage = answer.ready ? "ready" : "model";
         });
     }
 
     FileView {
-        path: root.plugin && root.stage === "installing" ? root.plugin.dataDir + "/progress.json" : ""
+        path: root.plugin && root.stage === "downloading" ? root.plugin.dataDir + "/progress.json" : ""
         watchChanges: true
         printErrors: false
         onFileChanged: reload()
@@ -113,7 +114,7 @@ PluginMain {
         working = path;
         run(["map", "--data", plugin.dataDir, "--cache", plugin.cacheDir, "--picture", path], answer => {
             working = "";
-            if (answer.error === "not_installed") {
+            if (answer.error === "packages" || answer.error === "no_model") {
                 check();
                 return;
             }

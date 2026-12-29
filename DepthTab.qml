@@ -19,7 +19,7 @@ SettingsTab {
     // The sentence for an error, and what the program said when that helps to find the reason
     function reason(code, detail) {
         const known = plugin.t("err_" + code, "");
-        const said = detail && ["missing", "unreadable", "not_installed", "no_python"].indexOf(code) < 0 ? " (" + detail + ")" : "";
+        const said = detail && ["missing", "unreadable", "no_python"].indexOf(code) < 0 ? " (" + detail + ")" : "";
         return (known !== "" ? known : plugin.t("err_failed")) + said;
     }
 
@@ -36,33 +36,35 @@ SettingsTab {
         visible: !root.ready && root.host !== null
 
         SettingsRow {
-            title: root.text(!root.host || !root.host.allowed ? "blocked" : root.host.stage === "installing" ? "installing" : root.host.stage === "checking" ? "checking" : "setup")
+            readonly property string stage: root.host && root.host.allowed ? root.host.stage : "blocked"
+
+            title: root.text(stage)
             description: {
-                if (!root.host) return "";
-                if (!root.host.allowed) return root.text("blocked_desc");
-                if (root.host.stage === "checking") return "";
-                if (root.host.stage === "missing") return root.text("setup_desc");
-                const progress = root.host.progress;
-                if (!progress || progress.step !== "model") return root.text("installing_packages");
+                if (stage === "blocked" || stage === "model") return root.text(stage + "_desc");
+                if (stage === "packages") {
+                    if (root.host.problem !== "packages") return root.reason(root.host.problem, root.host.problemDetail);
+                    return root.text("packages_desc").replace("{names}", root.host.problemDetail);
+                }
+                if (stage !== "downloading" || !root.host.progress) return "";
                 const size = bytes => Math.round(bytes / 1e6);
-                return root.text("installing_model").replace("{done}", size(progress.done)).replace("{total}", size(progress.total));
+                return root.text("downloading_desc").replace("{done}", size(root.host.progress.done)).replace("{total}", size(root.host.progress.total));
             }
-            icon: "󰇚"
+            icon: stage === "packages" ? "󰏗" : "󰇚"
             wrapText: true
 
             PluginButton {
-                visible: root.host !== null && root.host.allowed && root.host.stage === "missing"
-                text: root.text(root.host && root.host.problem !== "" ? "retry" : "install")
+                visible: root.host !== null && root.host.allowed && (root.host.stage === "packages" || root.host.stage === "model")
+                text: root.text(!root.host || root.host.stage === "packages" ? "check_again" : root.host.problem !== "" ? "retry" : "download")
                 accentColor: root.plugin.theme.mauve
                 textColor: root.plugin.theme.crust
-                onClicked: root.host.install()
+                onClicked: root.host.stage === "packages" ? root.host.check() : root.host.download()
             }
         }
 
         Item {
             readonly property var progress: root.host ? root.host.progress : null
 
-            visible: root.host !== null && root.host.stage === "installing" && progress !== null && progress.total > 0
+            visible: root.host !== null && root.host.stage === "downloading" && progress !== null
             Layout.fillWidth: true
             implicitHeight: root.plugin.s(20)
 
@@ -83,9 +85,9 @@ SettingsTab {
         }
 
         SettingsRow {
-            visible: root.host !== null && root.host.allowed && root.host.stage === "missing" && root.host.problem !== ""
+            visible: root.host !== null && root.host.allowed && root.host.stage === "model" && root.host.problem !== ""
             searchable: false
-            title: root.text("setup_failed")
+            title: root.text("download_failed")
             description: visible ? root.reason(root.host.problem, root.host.problemDetail) : ""
             icon: "󰀦"
             wrapText: true

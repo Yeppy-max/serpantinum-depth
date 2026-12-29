@@ -2,24 +2,21 @@
 """Finds out which parts of a wallpaper are near and which are far away.
 
     depth.py status --data DIR                             is everything there?
-    depth.py setup  --data DIR                             gets the model and the packages
+    depth.py model  --data DIR                             downloads the model
     depth.py map    --data DIR --cache DIR --picture FILE  writes the depth map of a picture
 
 Every command answers with one line of JSON. If something is wrong, it has an "error".
-The picture never leaves the computer. Only setup uses the internet.
+The picture never leaves the computer. Only the download of the model uses the internet.
+It needs numpy, onnxruntime and pillow, and never installs them by itself.
 """
 
 import argparse
-import ctypes
 import fcntl
 import hashlib
-import importlib.util
 import json
 import os
 from pathlib import Path
-import shutil
-import signal
-import subprocess
+import platform
 import sys
 import tempfile
 import time
@@ -34,8 +31,11 @@ MODEL_URL = (
 MODEL_SHA256 = "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c"
 MODEL_SIZE = 99_060_839
 
-MODULES = ("numpy", "onnxruntime", "PIL")
-PYTHONS = ((3, 11), (3, 14))
+# What has the packages, by the names distributions give them. Each brings numpy along.
+PACKAGES = {
+    "arch": "python-onnxruntime-cpu",
+    "fedora": "python3-onnxruntime python3-pillow",
+}
 
 # Goes up when the maps get better, so that old ones are not used any more
 MAP_VERSION = 1
@@ -62,33 +62,33 @@ def model_file(data):
     return data / "depth-anything-v2-small.onnx"
 
 
-def own_python(data):
-    return data / "venv" / "bin" / "python"
+# Packages and model
 
 
-# Setup
-
-
-def has_modules():
-    return all(importlib.util.find_spec(name) is not None for name in MODULES)
-
-
-def works(python):
-    """Really loads the packages: after an upgrade of python the files are there but do not work."""
-    command = [str(python), "-c", "import " + ", ".join(MODULES)]
+def packages():
+    """The names of the packages here, for the user to install."""
     try:
-        return subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True).returncode == 0
+        system = platform.freedesktop_os_release()
     except OSError:
-        return False
+        system = {}
+    for name in [system.get("ID", ""), *system.get("ID_LIKE", "").split()]:
+        if name in PACKAGES:
+            return PACKAGES[name]
+    return "numpy, onnxruntime, pillow"
 
 
-def find_python(data):
-    """The python that has the packages: our own, or the one of the system if it has them all."""
-    if own_python(data).is_file() and works(own_python(data)):
-        return own_python(data)
-    if has_modules() and works(sys.executable):
-        return Path(sys.executable)
-    return None
+def load_packages(data):
+    """Goes on only if the packages load, in this python or in the one the user made in DIR/venv."""
+    try:
+        import numpy
+        import onnxruntime
+        import PIL.Image
+    except ImportError as error:
+        own = data / "venv" / "bin" / "python"
+        if own.is_file() and "DEPTH_VENV" not in os.environ:
+            os.environ["DEPTH_VENV"] = "1"
+            os.execv(own, [str(own), *sys.argv])
+        raise Problem("packages", packages()) from error
 
 
 def has_model(data):
@@ -99,36 +99,13 @@ def has_model(data):
 
 
 def status(data):
-    answer(ready=has_model(data) and find_python(data) is not None)
+    load_packages(data)
+    answer(ready=has_model(data))
 
 
-def base_python():
-    """A python the packages are made for. That of the system may be too new or too old."""
-    low, high = PYTHONS
-    if low <= sys.version_info[:2] <= high:
-        return sys.executable
-    for minor in range(high[1], low[1] - 1, -1):
-        found = shutil.which(f"python3.{minor}")
-        if found:
-            return found
-    raise Problem("python_version", "%d.%d" % sys.version_info[:2])
-
-
-def die_with_parent():
-    # PR_SET_PDEATHSIG: when the plugin is turned off, pip does not go on alone
-    ctypes.CDLL(None).prctl(1, signal.SIGKILL)
-
-
-def run(command, code):
-    done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, text=True, preexec_fn=die_with_parent)
-    if done.returncode != 0:
-        lines = (done.stderr.strip() or done.stdout.strip()).splitlines()
-        raise Problem(code, lines[-1] if lines else "")
-
-
-def report(data, step, done=0, total=0):
-    """The settings page reads this file while setup runs."""
-    replace(data / "progress.json", json.dumps({"step": step, "done": done, "total": total}).encode())
+def report(data, done):
+    """The settings page reads this file while the model is downloaded."""
+    replace(data / "progress.json", json.dumps({"done": done, "total": MODEL_SIZE}).encode())
 
 
 def replace(path, content):
@@ -153,7 +130,7 @@ def download_model(data):
                     break
                 if time.monotonic() - shown > 0.3:
                     shown = time.monotonic()
-                    report(data, "model", done, MODEL_SIZE)
+                    report(data, done)
         if done < MODEL_SIZE:
             raise Problem("download", f"stopped after {done} of {MODEL_SIZE} bytes")
         if digest.hexdigest() != MODEL_SHA256:
@@ -165,24 +142,11 @@ def download_model(data):
         part.unlink(missing_ok=True)
 
 
-def setup(data):
+def get_model(data):
     data.mkdir(parents=True, exist_ok=True)
     try:
-        python = find_python(data)
-        if python is None:
-            report(data, "packages")
-            run([base_python(), "-m", "venv", "--clear", str(data / "venv")], "venv")
-            wanted = Path(__file__).resolve().with_name("requirements.txt")
-            pip = [str(own_python(data)), "-m", "pip", "install", "--disable-pip-version-check", "--no-input",
-                   "--no-cache-dir", "--only-binary=:all:", "--require-hashes", "-r", str(wanted)]
-            run(pip, "packages")
-            if not works(own_python(data)):
-                raise Problem("packages", "the packages do not load")
-        elif python != own_python(data):
-            # Left over from before the system had the packages
-            shutil.rmtree(data / "venv", ignore_errors=True)
         if not has_model(data):
-            report(data, "model", 0, MODEL_SIZE)
+            report(data, 0)
             download_model(data)
     finally:
         (data / "progress.json").unlink(missing_ok=True)
@@ -304,37 +268,32 @@ def depth_map(data, cache, wallpaper):
     with (cache / "lock").open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if not target.is_file() or not facts.is_file():
+            load_packages(data)
             if not has_model(data):
-                raise Problem("not_installed")
-            if own_python(data).is_file() and Path(sys.executable) != own_python(data):
-                os.execv(own_python(data), [str(own_python(data)), *sys.argv])
+                raise Problem("no_model")
             os.nice(10)
-            try:
-                make_map(data, wallpaper, target)
-            except ImportError as error:
-                raise Problem("not_installed", error) from error
+            make_map(data, wallpaper, target)
             forget_old(cache)
         os.utime(target)
         answer(map=str(target), cut=json.loads(facts.read_text())["cut"])
 
 
 def main():
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("status", "setup", "map"))
+    parser.add_argument("command", choices=("status", "model", "map"))
     parser.add_argument("--data", type=Path)
     parser.add_argument("--cache", type=Path)
     parser.add_argument("--picture", type=Path)
     args = parser.parse_args()
-    needs = {"status": ("data",), "setup": ("data",), "map": ("data", "cache", "picture")}
+    needs = {"status": ("data",), "model": ("data",), "map": ("data", "cache", "picture")}
     for name in needs[args.command]:
         if getattr(args, name) is None:
             parser.error(f"{args.command} needs --{name}")
     try:
         if args.command == "status":
             status(args.data)
-        elif args.command == "setup":
-            setup(args.data)
+        elif args.command == "model":
+            get_model(args.data)
         else:
             depth_map(args.data, args.cache, args.picture)
     except Problem as problem:
