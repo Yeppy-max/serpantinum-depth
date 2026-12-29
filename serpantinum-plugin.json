@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "id": "yeppy-max.depth",
+  "name": "@name",
+  "version": "1.0.0",
+  "description": "@description",
+  "authors": [
+    "Yeppy-max"
+  ],
+  "license": "MIT",
+  "tags": [
+    "wallpaper",
+    "widgets",
+    "depth",
+    "ai"
+  ],
+  "serpantinum": ">=2.8.1",
+  "api": 1,
+  "icon": "󰌨",
+  "i18n": "i18n",
+  "permissions": [
+    "exec",
+    "wallpaper"
+  ],
+  "main": "Main.qml",
+  "contributes": {
+    "windows": [
+      {
+        "id": "foreground",
+        "file": "Foreground.qml",
+        "autostart": true,
+        "perScreen": true
+      }
+    ],
+    "settingsTabs": [
+      {
+        "id": "depth",
+        "name": "@name",
+        "icon": "󰌨",
+        "file": "DepthTab.qml",
+        "keywords": "@keywords"
+      }
+    ],
+    "barModules": [
+      {
+        "id": "button",
+        "name": "@name",
+        "icon": "󰌨",
+        "face": "BarButton.qml"
+      }
+    ],
+    "settings": [
+      {
+        "key": "on",
+        "type": "switch",
+        "label": "@on",
+        "description": "@on_desc",
+        "default": true
+      },
+      {
+        "key": "softness",
+        "type": "number",
+        "label": "@softness",
+        "description": "@softness_desc",
+        "default": 8,
+        "min": 0,
+        "max": 50,
+        "step": 1
+      }
+    ]
+  }
+}
